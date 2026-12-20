@@ -1,0 +1,90 @@
+name: Refresh and deploy site
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  site:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6.0.3
+        with:
+          ref: main
+
+      - name: Verify donation address
+        run: python3 -B scripts/check_site.py
+
+      - name: Verify schedule
+        run: node scripts/check_schedule.mjs
+
+      - name: Restore feed status
+        uses: actions/cache/restore@v5
+        with:
+          path: data/status.json
+          key: feed-status-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: feed-status-v1-
+
+      - name: Refresh feeds
+        if: github.event_name != 'push'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/site-feeds"
+          "$RUNNER_TEMP/site-feeds/bin/pip" install yt-dlp
+          "$RUNNER_TEMP/site-feeds/bin/python" -B scripts/fetch_feeds.py
+
+      - name: Commit changed feeds
+        if: github.event_name != 'push'
+        run: |
+          git add -- data/videos.json data/clips.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore: refresh site feeds'
+          git push origin HEAD:main
+
+      - name: Save feed status for the next run
+        if: github.event_name != 'push'
+        uses: actions/cache/save@v5
+        with:
+          path: data/status.json
+          key: feed-status-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Ensure status file exists
+        run: |
+          if [ ! -f data/status.json ]; then
+            printf '{}\n' > data/status.json
+          fi
+
+      - name: Deploy to Hostinger
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          server-dir: ./
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/.htaccess
+            **/.htpasswd
+            scripts/**
+            img/photos/**
+            **/*.md
+
+      - name: Alert on stale feeds
+        run: python3 -B scripts/check_site.py --stale
