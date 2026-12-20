@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Watch ItsmeSaiman on Kick and Twitch, see his stream schedule, and find his latest videos and clips.">
+  <title>ItsmeSaiman</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="schedule.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell">
+      <a class="wordmark" href="#top"><img class="avatar" src="img/avatar.webp" width="38" height="38" alt=""><span class="display">ItsmeSaiman</span></a>
+      <nav class="section-links" aria-label="Site">
+        <a href="#live">Live</a>
+        <a class="extra-nav" href="#videos">Videos</a>
+        <a class="extra-nav" href="#clips">Clips</a>
+        <a href="links.html">Links</a>
+      </nav>
+    </div>
+  </header>
+  <main class="shell" id="top">
+    <div class="hero hero-a">
+      <div>
+        <figure class="travel"><img src="img/travel.webp" alt="Saiman on a rocky hillside at sunset"></figure>
+        <div class="identity">
+          <h1 class="display">ItsmeSaiman</h1>
+          <p>IRL travel streamer from Bangladesh. Live six days a week on Kick and Twitch, wherever the road goes.</p>
+          <a class="primary" href="https://kick.com/itsmesaiman">Watch on Kick <span aria-hidden="true">↗</span></a>
+          <ul class="socials" aria-label="Social platforms">
+            <li><a href="https://kick.com/itsmesaiman" aria-label="Kick" title="Kick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='M2 2h7v6h3V5h3V2h7v7h-4v3h-3v2h3v3h4v5h-7v-3h-3v-3H9v6H2z'/></svg></a></li>
+            <li><a href="https://twitch.tv/itsmesaiman" aria-label="Twitch" title="Twitch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='M4 2h18v13l-5 5h-4l-3 3v-3H4V2Zm2 2v13h5v3l3-3h4l2-2V4H6Zm6 3h2v5h-2zm5 0h2v5h-2z'/></svg></a></li>
+            <li><a href="https://youtube.com/@itsmesaiman" aria-label="YouTube" title="YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule='evenodd' d='M1 8a4 4 0 0 1 4-4h14a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4zm9 0v8l7-4z'/></svg></a></li>
+            <li><a href="https://youtube.com/@ItsmeSaimanVOD" aria-label="YouTube VODs" title="YouTube VODs"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule='evenodd' d='M2 3h20v14H2zm2 2v10h16V5zm6 1v8l6-4zM6 19h12v2H6z'/></svg></a></li>
+            <li><a href="https://tiktok.com/@itsmesaimann" aria-label="TikTok" title="TikTok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='M14 2h3a5 5 0 0 0 5 5v3a8 8 0 0 1-5-2v8a6 6 0 1 1-7-6v3a3 3 0 1 0 4 3z'/></svg></a></li>
+            <li><a href="https://instagram.com/itsmesaiman" aria-label="Instagram" title="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x='3' y='3' width='18' height='18' rx='5' fill='none' stroke='currentColor' stroke-width='2'/><circle cx='12' cy='12' r='4' fill='none' stroke='currentColor' stroke-width='2'/><circle cx='17.5' cy='6.5' r='1.3'/></svg></a></li>
+            <li><a href="https://x.com/ItsmeSaiman" aria-label="X" title="X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='M3 2h5l5 7 6-7h2l-7 9 7 11h-5l-5-8-7 8H2l8-10zm3 2 11 16h1L7 4z'/></svg></a></li>
+            <li><a href="https://discord.gg/5aVc2zhV8g" aria-label="Discord" title="Discord"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule='evenodd' d='M8 5 4 6C2 9 1 13 1 17l5 3 2-2-2-1 1-1c3 2 7 2 10 0l1 1-2 1 2 2 5-3c0-4-1-8-3-11l-4-1-1 1h-6zm1 9a1.6 1.6 0 1 0 0-3.2A1.6 1.6 0 0 0 9 14zm6 0a1.6 1.6 0 1 0 0-3.2A1.6 1.6 0 0 0 15 14z'/></svg></a></li>
+          </ul>
+        </div>
+      </div>
+      <section class="live-section" id="live" aria-labelledby="live-heading">
+        <div class="live-header">
+          <h2 class="display" id="live-heading">Live</h2>
+          <div class="switch" data-switch role="group" aria-label="Stream platform" hidden>
+            <button type="button" data-platform="kick" aria-pressed="true">Kick</button>
+            <button type="button" data-platform="twitch" aria-pressed="false">Twitch</button>
+          </div>
+          <span class="stream-status" data-live-status hidden></span>
+        </div>
+        <div data-player>
+          <div class="stream-stage">
+            <img src="img/kick-banner.webp" width="1200" height="675" alt="">
+            <iframe class="stage" title="ItsmeSaiman on Kick" src="https://player.kick.com/itsmesaiman?autoplay=true&amp;muted=true" allow="autoplay; fullscreen" allowfullscreen></iframe>
+          </div>
+          <a class="text-link" data-player-link href="https://kick.com/itsmesaiman">Open Kick</a>
+        </div>
+        <section class="schedule" aria-labelledby="schedule-heading">
+          <h3 id="schedule-heading">Stream schedule</h3>
+          <p data-schedule-fallback>Wednesday to Monday at 12:30 PM Bangladesh time. Tuesday off.</p>
+          <ul class="schedule-list" data-schedule hidden></ul>
+          <p class="muted">Times shift when I travel.</p>
+        </section>
+        <div data-last-stream hidden>
+          <h3>Last stream</h3>
+          <div data-last-video></div>
+          <a class="text-link" href="https://youtube.com/@ItsmeSaimanVOD">Open YouTube VODs</a>
+        </div>
+      </section>
+    </div>
+    <section class="content-section" id="videos" aria-labelledby="videos-heading">
+      <h2 class="display" id="videos-heading">Videos</h2>
+      <div class="video-grid" data-videos hidden></div>
+      <div class="fallback-links">
+        <a class="text-link" href="https://youtube.com/@itsmesaiman">Open YouTube</a>
+        <a class="text-link" href="https://youtube.com/@ItsmeSaimanVOD">Open YouTube VODs</a>
+      </div>
+    </section>
+    <section class="content-section" id="clips" aria-labelledby="clips-heading">
+      <h2 class="display" id="clips-heading">Clips</h2>
+      <div class="clip-grid" data-clips hidden>
+        <section data-clip-group="week" hidden><h3>This week</h3><ul></ul></section>
+        <section data-clip-group="allTime" hidden><h3>All time</h3><ul></ul></section>
+      </div>
+      <div class="fallback-links">
+        <a class="text-link" href="https://kick.com/itsmesaiman/clips">Kick clips</a>
+        <a class="text-link" href="https://twitch.tv/itsmesaiman/clips">Twitch clips</a>
+      </div>
+    </section>
+    <section class="content-section" id="posts" aria-labelledby="posts-heading">
+      <h2 class="display" id="posts-heading">Posts</h2>
+      <div class="tiktok-frame" data-tiktok data-unique-id="itsmesaimann"></div>
+      <a class="text-link" href="https://www.tiktok.com/@itsmesaimann">See his TikToks</a>
+      <section class="instagram" data-instagram hidden><h3>Instagram</h3><ul></ul></section>
+    </section>
+    <section class="content-section" id="donate" aria-labelledby="donate-heading">
+      <h2 class="display" id="donate-heading">Donate</h2>
+      <div class="donation">
+        <div>
+          <p>USDT on Ethereum (ERC-20) only</p>
+          <code class="address" data-address>0x53f8491377c8fd49248585ac845c95ac35c221ec</code>
+          <button class="secondary copy" type="button" data-copy hidden>Copy address</button>
+          <span class="copy-status" data-copy-status role="status"></span>
+        </div>
+        <img class="qr" src="img/usdt-qr.png" width="144" height="144" loading="lazy" alt="USDT donation address QR code">
+      </div>
+    </section>
+    <footer class="site-footer">
+      <a class="text-link" data-business href="links.html#business">Business</a>
+      <a class="text-link" href="links.html">Links</a>
+    </footer>
+  </main>
+</body>
+</html>
