@@ -646,7 +646,7 @@ h3 {
 
 .clip-group .eyebrow { margin-bottom: 12px; }
 
-.clip-list, .instagram ul {
+.clip-list {
   list-style: none;
   padding: 0;
   margin: 0;
@@ -766,42 +766,83 @@ h3 {
 }
 
 .tiktok-card {
-  position: relative;
-  min-height: 480px;
+  min-width: 0;
+}
+
+.tiktok-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tiktok-post {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
-  display: grid;
+  transition: border-color var(--t);
 }
 
-.tiktok-frame {
-  grid-area: 1 / 1;
-  width: 100%;
-}
+.tiktok-post:hover,
+.tiktok-post:focus-visible { border-color: var(--line-strong); }
 
-.tiktok-frame iframe {
+.tiktok-cover {
   display: block;
   width: 100%;
-  height: 480px;
-  border: 0;
-  opacity: 1;
-  transition: opacity var(--t);
+  aspect-ratio: 9 / 16;
+  background: var(--panel-2);
+  overflow: hidden;
 }
 
-.tiktok-frame iframe.is-pending {
-  opacity: 0;
-  pointer-events: none;
+.tiktok-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform var(--t);
+}
+
+.tiktok-post:hover .tiktok-cover img { transform: scale(1.02); }
+
+.tiktok-post-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tiktok-post-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  transition: color var(--t);
+}
+
+.tiktok-post:hover .tiktok-post-title,
+.tiktok-post:focus-visible .tiktok-post-title { color: var(--accent); }
+
+.tiktok-post-views {
+  font-size: 0.78rem;
+  color: var(--muted);
 }
 
 .tiktok-fallback {
-  grid-area: 1 / 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 12px;
   padding: 36px 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   text-align: center;
 }
 
@@ -874,15 +915,6 @@ h3 {
   font-size: 0.82rem;
   color: var(--muted);
 }
-
-.instagram { margin-top: 20px; }
-.instagram a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding-block: 6px;
-}
-.instagram a:hover { color: var(--accent); }
 
 /* Donate */
 .donation {
@@ -1074,7 +1106,6 @@ h3 {
 /* Responsive */
 @media (max-width: 860px) {
   .posts-grid { grid-template-columns: minmax(0, 1fr); }
-  .tiktok-card { min-height: 440px; }
 }
 
 @media (max-width: 760px) {

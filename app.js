@@ -52,6 +52,8 @@ function makeElement(tag, text, className) {
 function makePlayIcon() {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", "22");
+  svg.setAttribute("height", "22");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS(ns, "path");
@@ -281,64 +283,50 @@ async function setupClips() {
   container.hidden = !container.querySelector("section:not([hidden])");
 }
 
-function setupTikTok() {
+const TIKTOK_POST_PREFIX = "https://www.tiktok.com/@itsmesaimann/video/";
+
+async function setupTikTok() {
   const container = document.querySelector("[data-tiktok]");
   const fallback = document.querySelector("[data-tiktok-fallback]");
-  if (!container || !("IntersectionObserver" in window)) return;
-  const observer = new IntersectionObserver(([entry]) => {
-    if (!entry.isIntersecting) return;
-    observer.disconnect();
-    const handle = container.dataset.uniqueId;
-    if (!/^[\w.]+$/.test(handle)) return;
-    const frame = makeElement("iframe");
-    frame.title = "ItsmeSaiman on TikTok";
-    frame.name = "__tt_embed__saimanCreator";
-    frame.classList.add("is-pending");
-    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox");
-    frame.referrerPolicy = "strict-origin";
-    // Use the creator frame URL from TikTok's embed library. Keep its script outside the site.
-    frame.src = `https://www.tiktok.com/embed/@${handle}?embedFrom=oembed`;
-    const resize = (event) => {
-      if (event.origin !== "https://www.tiktok.com" || event.source !== frame.contentWindow) return;
-      let message;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (message?.signalSource !== frame.name || !Number.isFinite(message.height) || message.height <= 0) return;
-      frame.style.height = `${Math.min(message.height, 900)}px`;
-      frame.classList.remove("is-pending");
-      if (fallback) fallback.hidden = true;
-    };
-    window.addEventListener("message", resize);
-    container.append(frame);
-    window.setTimeout(() => {
-      if (!frame.classList.contains("is-pending")) return;
-      window.removeEventListener("message", resize);
-      frame.remove();
-      if (fallback) fallback.hidden = false;
-    }, 12000);
-  });
-  observer.observe(container.parentElement);
-}
-
-async function setupInstagram() {
-  const section = document.querySelector("[data-instagram]");
-  const list = section.querySelector("ul");
-  const feed = await readFeed("instagram");
+  if (!container) return;
+  const feed = await readFeed("tiktok");
   if (!Array.isArray(feed?.posts)) return;
   for (const post of feed.posts) {
-    const url = allowedUrl(post?.url, ["www.instagram.com", "instagram.com"]);
-    if (!url) continue;
-    const item = makeElement("li");
-    const caption = cleanTitle(post.caption);
-    const link = makeElement("a", caption || "View post on Instagram");
-    link.href = url.href;
-    item.append(link);
-    list.append(item);
+    if (typeof post?.url !== "string" || !post.url.startsWith(TIKTOK_POST_PREFIX)) continue;
+    const id = post.url.slice(TIKTOK_POST_PREFIX.length);
+    if (!/^\d+$/.test(id)) continue;
+    const title = cleanTitle(post.title) || "TikTok video";
+
+    const card = makeElement("a", "", "tiktok-post");
+    card.href = `${TIKTOK_POST_PREFIX}${id}`;
+
+    const cover = makeElement("span", "", "tiktok-cover");
+    if (typeof post.cover === "string" && /^img\/tiktok\/\d+\.webp$/.test(post.cover)) {
+      const img = makeElement("img");
+      img.src = post.cover;
+      img.width = 360;
+      img.height = 640;
+      img.alt = "";
+      img.loading = "lazy";
+      img.addEventListener("error", () => img.remove(), { once: true });
+      cover.append(img);
+    }
+    card.append(cover);
+
+    const body = makeElement("span", "", "tiktok-post-body");
+    body.append(makeElement("span", title, "tiktok-post-title"));
+    if (Number.isInteger(post.views) && post.views >= 0) {
+      body.append(makeElement("span", `${viewFormatter.format(post.views)} views`, "tiktok-post-views"));
+    }
+    card.append(body);
+
+    container.append(card);
+    if (container.childElementCount === 4) break;
   }
-  section.hidden = !list.childElementCount;
+  if (container.childElementCount) {
+    container.hidden = false;
+    if (fallback) fallback.hidden = true;
+  }
 }
 
 for (const button of document.querySelectorAll("[data-copy]")) {
@@ -379,6 +367,4 @@ if (business) {
   setupVideos(liveState);
   setupClips();
   setupTikTok();
-  // ponytail: enable with ISSUE-001
-  // setupInstagram();
 }
