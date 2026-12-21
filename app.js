@@ -13,8 +13,33 @@ const livePlayers = {
   },
 };
 
+const CLIP_HOSTS = ["kick.com", "www.kick.com", "twitch.tv", "www.twitch.tv", "clips.twitch.tv"];
+const CLIP_THUMB_HOSTS = ["clips.kick.com", "static-cdn.jtvnw.net"];
+
+const viewFormatter = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+const publishedFormatter = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+
 function getLiveState() {
   return "unknown";
+}
+
+function cleanTitle(text) {
+  if (typeof text !== "string") return "";
+  return text.replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, "").replace(/\s+/g, " ").trim();
+}
+
+function formatPublished(iso) {
+  if (typeof iso !== "string" || !iso.trim()) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return publishedFormatter.format(date);
 }
 
 function makeElement(tag, text, className) {
@@ -22,6 +47,17 @@ function makeElement(tag, text, className) {
   if (text) element.textContent = text;
   if (className) element.className = className;
   return element;
+}
+
+function makePlayIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M8 5v14l11-7z");
+  svg.append(path);
+  return svg;
 }
 
 async function readFeed(name) {
@@ -48,17 +84,16 @@ function allowedUrl(value, hosts) {
 }
 
 function videoCard(video, label) {
-  if (typeof video?.id !== "string" || !/^[\w-]{11}$/.test(video.id) || typeof video.title !== "string" || !video.title.trim()) {
+  const title = cleanTitle(video?.title);
+  if (typeof video?.id !== "string" || !/^[\w-]{11}$/.test(video.id) || !title) {
     return null;
   }
   const card = makeElement("article", "", "video-card");
-  if (label) card.append(makeElement("h3", label));
 
   const facade = makeElement("button", "", "video-facade");
   facade.type = "button";
-  facade.setAttribute("aria-label", `Play ${video.title}`);
-  const host = ["i.ytimg.com"];
-  const thumbnail = allowedUrl(video.thumbnail, host);
+  facade.setAttribute("aria-label", `Play ${title}`);
+  const thumbnail = allowedUrl(video.thumbnail, ["i.ytimg.com"]);
   if (thumbnail) {
     const image = makeElement("img");
     image.src = thumbnail.href;
@@ -66,12 +101,13 @@ function videoCard(video, label) {
     image.loading = "lazy";
     facade.append(image);
   }
-  const play = makeElement("span", "▶", "play-mark");
+  const play = makeElement("span", "", "play-mark");
   play.setAttribute("aria-hidden", "true");
+  play.append(makePlayIcon());
   facade.append(play);
   facade.addEventListener("click", () => {
     const frame = makeElement("iframe", "", "stage");
-    frame.title = video.title;
+    frame.title = title;
     frame.src = `https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1`;
     frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
     frame.allowFullscreen = true;
@@ -79,9 +115,17 @@ function videoCard(video, label) {
     frame.focus();
   }, { once: true });
 
-  const link = makeElement("a", video.title, "video-title");
+  const body = makeElement("div", "", "video-body");
+  if (label) {
+    const dateText = formatPublished(video.published);
+    const metaText = dateText ? `${label} \u00b7 ${dateText}` : label;
+    body.append(makeElement("h3", metaText, "eyebrow"));
+  }
+  const link = makeElement("a", title, "video-title");
   link.href = `https://www.youtube.com/watch?v=${video.id}`;
-  card.append(facade, link);
+  body.append(link);
+
+  card.append(facade, body);
   return card;
 }
 
@@ -109,6 +153,8 @@ function setupStream(state) {
   if (!stream) return;
   if (state === "offline") {
     stream.remove();
+    const playerLink = document.querySelector("[data-player-link]");
+    if (playerLink) playerLink.hidden = true;
     document.querySelector("[data-last-stream]").hidden = false;
     return;
   }
@@ -116,7 +162,8 @@ function setupStream(state) {
   const controls = document.querySelector("[data-switch]");
   const buttons = [...controls.querySelectorAll("button")];
   const frame = stream.querySelector("iframe");
-  const link = stream.querySelector("[data-player-link]");
+  const link = document.querySelector("[data-player-link]");
+  const linkLabel = link?.querySelector("[data-player-link-label]");
   controls.hidden = false;
   for (const button of buttons) {
     button.addEventListener("click", () => {
@@ -124,8 +171,14 @@ function setupStream(state) {
       const platform = livePlayers[button.dataset.platform];
       frame.src = platform.embed;
       frame.title = `ItsmeSaiman on ${platform.name}`;
-      link.href = platform.url;
-      link.textContent = `Open ${platform.name}`;
+      if (link) {
+        link.href = platform.url;
+        if (linkLabel) {
+          linkLabel.textContent = `Open ${platform.name}`;
+        } else {
+          link.textContent = `Open ${platform.name}`;
+        }
+      }
       for (const option of buttons) option.setAttribute("aria-pressed", String(option === button));
     });
   }
@@ -133,16 +186,27 @@ function setupStream(state) {
 
 function setupSchedule() {
   const list = document.querySelector("[data-schedule]");
+  const summaryEl = document.querySelector("[data-schedule-summary]");
+  const fallbackEl = document.querySelector("[data-schedule-fallback]");
+  if (!list || typeof getScheduleSummary !== "function") return;
   try {
-    for (const slot of getSchedule()) {
-      const item = makeElement("li");
-      item.append(makeElement("span", slot.day));
-      const time = makeElement(slot.time ? "time" : "span", slot.time ?? "Off");
-      if (slot.time) time.dateTime = slot.dateTime;
-      item.append(time);
+    const summary = getScheduleSummary();
+    summaryEl.textContent = summary.text;
+    for (const slot of summary.slots) {
+      const item = makeElement("li", "", "schedule-pill");
+      if (!slot.time) item.classList.add("is-off");
+      if (slot.isToday) {
+        item.classList.add("is-today");
+        item.setAttribute("aria-current", "date");
+      }
+      item.title = slot.time ? `${slot.day}: ${slot.time}` : `${slot.day}: Off`;
+      item.append(makeElement("span", slot.shortDay, "schedule-pill-day"));
+      const tagText = slot.isToday ? "Today" : (slot.time ? "Live" : "Off");
+      item.append(makeElement("span", tagText, "schedule-pill-tag"));
       list.append(item);
     }
-    document.querySelector("[data-schedule-fallback]").hidden = true;
+    fallbackEl.hidden = true;
+    summaryEl.hidden = false;
     list.hidden = false;
   } catch {
     // Keep the plain Dhaka schedule if local formatting is unavailable.
@@ -174,13 +238,41 @@ async function setupClips() {
     const entries = feed?.[group.dataset.clipGroup];
     if (!Array.isArray(entries)) continue;
     for (const clip of entries) {
-      const url = allowedUrl(clip?.url, ["kick.com", "www.kick.com", "twitch.tv", "www.twitch.tv", "clips.twitch.tv"]);
-      if (!url || typeof clip.title !== "string" || !clip.title.trim()) continue;
+      const url = allowedUrl(clip?.url, CLIP_HOSTS);
+      const title = cleanTitle(clip?.title);
+      if (!url || !title) continue;
       const platform = url.hostname.endsWith("kick.com") ? "Kick" : "Twitch";
+      const rank = String(list.childElementCount + 1).padStart(2, "0");
+
       const item = makeElement("li");
-      const link = makeElement("a", clip.title);
-      link.href = url.href;
-      item.append(link, makeElement("span", platform));
+      const row = makeElement("a", "", "clip-row");
+      row.href = url.href;
+      row.append(makeElement("span", rank, "clip-rank"));
+
+      const thumbUrl = allowedUrl(clip.thumbnail, CLIP_THUMB_HOSTS);
+      if (thumbUrl) {
+        const thumbWrap = makeElement("span", "", "clip-thumb");
+        const img = makeElement("img");
+        img.src = thumbUrl.href;
+        img.alt = "";
+        img.loading = "lazy";
+        img.addEventListener("error", () => thumbWrap.remove(), { once: true });
+        thumbWrap.append(img);
+        row.append(thumbWrap);
+      }
+
+      const info = makeElement("span", "", "clip-info");
+      info.append(makeElement("span", title, "clip-title"));
+
+      const meta = makeElement("span", "", "clip-meta");
+      if (Number.isInteger(clip.views) && clip.views >= 0) {
+        meta.append(makeElement("span", `${viewFormatter.format(clip.views)} views`));
+      }
+      meta.append(makeElement("span", platform, "platform-badge"));
+      info.append(meta);
+
+      row.append(info);
+      item.append(row);
       list.append(item);
       if (list.childElementCount === 3) break;
     }
@@ -191,7 +283,8 @@ async function setupClips() {
 
 function setupTikTok() {
   const container = document.querySelector("[data-tiktok]");
-  if (!("IntersectionObserver" in window)) return;
+  const fallback = document.querySelector("[data-tiktok-fallback]");
+  if (!container || !("IntersectionObserver" in window)) return;
   const observer = new IntersectionObserver(([entry]) => {
     if (!entry.isIntersecting) return;
     observer.disconnect();
@@ -216,6 +309,7 @@ function setupTikTok() {
       if (message?.signalSource !== frame.name || !Number.isFinite(message.height) || message.height <= 0) return;
       frame.style.height = `${Math.min(message.height, 900)}px`;
       frame.classList.remove("is-pending");
+      if (fallback) fallback.hidden = true;
     };
     window.addEventListener("message", resize);
     container.append(frame);
@@ -223,6 +317,7 @@ function setupTikTok() {
       if (!frame.classList.contains("is-pending")) return;
       window.removeEventListener("message", resize);
       frame.remove();
+      if (fallback) fallback.hidden = false;
     }, 12000);
   });
   observer.observe(container.parentElement);
@@ -237,7 +332,8 @@ async function setupInstagram() {
     const url = allowedUrl(post?.url, ["www.instagram.com", "instagram.com"]);
     if (!url) continue;
     const item = makeElement("li");
-    const link = makeElement("a", typeof post.caption === "string" && post.caption.trim() ? post.caption : "View post on Instagram");
+    const caption = cleanTitle(post.caption);
+    const link = makeElement("a", caption || "View post on Instagram");
     link.href = url.href;
     item.append(link);
     list.append(item);
@@ -247,13 +343,22 @@ async function setupInstagram() {
 
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.hidden = false;
+  const defaultLabel = button.textContent;
+  let resetTimer = null;
   button.addEventListener("click", async () => {
     const panel = button.closest(".donation");
     const address = panel.querySelector("[data-address]");
     const status = panel.querySelector("[data-copy-status]");
     try {
       await navigator.clipboard.writeText(address.textContent.trim());
+      button.textContent = "Copied";
+      button.classList.add("is-copied");
       status.textContent = "Address copied";
+      window.clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(() => {
+        button.textContent = defaultLabel;
+        button.classList.remove("is-copied");
+      }, 2500);
     } catch {
       const range = document.createRange();
       range.selectNodeContents(address);
@@ -274,5 +379,6 @@ if (business) {
   setupVideos(liveState);
   setupClips();
   setupTikTok();
-  setupInstagram();
+  // ponytail: enable with ISSUE-001
+  // setupInstagram();
 }
