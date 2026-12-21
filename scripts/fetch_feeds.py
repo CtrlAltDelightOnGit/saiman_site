@@ -5,7 +5,7 @@ import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 from xml.etree import ElementTree
@@ -21,6 +21,10 @@ KICK_ID = re.compile(r"clip_[A-Za-z0-9_-]+")
 CLIP_HOSTS = {
     "twitch": {"twitch.tv", "www.twitch.tv", "clips.twitch.tv"},
     "kick": {"kick.com", "www.kick.com"},
+}
+CLIP_THUMB_HOSTS = {
+    "twitch": {"static-cdn.jtvnw.net"},
+    "kick": {"clips.kick.com"},
 }
 
 
@@ -71,6 +75,19 @@ def is_short(video_id):
     raise ValueError("Unrecognized YouTube Shorts response")
 
 
+def best_youtube_thumbnail(video_id):
+    for variant in ("maxresdefault.jpg", "sddefault.jpg"):
+        url = f"https://i.ytimg.com/vi/{video_id}/{variant}"
+        request = Request(url, method="HEAD")
+        try:
+            with urlopen(request, timeout=10) as response:
+                if response.status == 200:
+                    return url
+        except (HTTPError, URLError, OSError):
+            continue
+    return f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+
+
 def latest_video(channel_id, skip_shorts=False):
     query = urlencode({"channel_id": channel_id})
     with urlopen(f"https://www.youtube.com/feeds/videos.xml?{query}", timeout=20) as response:
@@ -78,12 +95,52 @@ def latest_video(channel_id, skip_shorts=False):
     for entry in feed.findall("atom:entry", NS):
         video_id = entry.findtext("yt:videoId", "", NS)
         title = entry.findtext("atom:title", "", NS).strip()
+        published = entry.findtext("atom:published", "", NS).strip()
         if not VIDEO_ID.fullmatch(video_id) or not title:
             continue
         if skip_shorts and is_short(video_id):
             continue
-        return {"id": video_id, "title": title, "thumbnail": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"}
+        record = {
+            "id": video_id,
+            "title": title,
+            "thumbnail": best_youtube_thumbnail(video_id),
+        }
+        if published:
+            record["published"] = published
+        return record
     raise ValueError("No eligible videos in RSS")
+
+
+def clip_url_allowed(url, platform):
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https"
+        and not parsed.username
+        and not parsed.password
+        and parsed.port is None
+        and parsed.netloc.lower() in CLIP_HOSTS[platform]
+    )
+
+
+def clip_thumbnail_allowed(url, platform):
+    if not isinstance(url, str) or not url.strip():
+        return None
+    try:
+        parsed = urlsplit(url.strip())
+    except ValueError:
+        return None
+    if (
+        parsed.scheme == "https"
+        and not parsed.username
+        and not parsed.password
+        and parsed.port is None
+        and parsed.netloc.lower() in CLIP_THUMB_HOSTS[platform]
+    ):
+        return url.strip()
+    return None
 
 
 def ranked_clips(records, platform):
@@ -98,17 +155,13 @@ def ranked_clips(records, platform):
             continue
         if type(views) is not int or views < 0:
             continue
+        thumbnail = clip_thumbnail_allowed(record.get("thumbnail"), platform)
         if url not in by_url or views > by_url[url]["views"]:
-            by_url[url] = {"title": title.strip(), "url": url, "views": views}
+            entry = {"title": title.strip(), "url": url, "views": views}
+            if thumbnail:
+                entry["thumbnail"] = thumbnail
+            by_url[url] = entry
     return sorted(by_url.values(), key=lambda clip: (-clip["views"], clip["url"]))[:3]
-
-
-def clip_url_allowed(url, platform):
-    try:
-        parsed = urlsplit(url)
-    except ValueError:
-        return False
-    return parsed.scheme == "https" and parsed.netloc.lower() in CLIP_HOSTS[platform]
 
 
 def twitch_clips(period):
@@ -118,10 +171,22 @@ def twitch_clips(period):
         ["yt-dlp", "--ignore-config", "--flat-playlist", "-J", url],
         capture_output=True, check=True, encoding="utf-8", timeout=180,
     )
-    return ranked_clips([
-        {"title": item.get("title"), "url": item.get("url"), "views": item.get("view_count")}
-        for item in json.loads(result.stdout).get("entries", []) if isinstance(item, dict)
-    ], "twitch")
+    records = []
+    for item in json.loads(result.stdout).get("entries", []):
+        if not isinstance(item, dict):
+            continue
+        thumb = item.get("thumbnail")
+        if not thumb and isinstance(item.get("thumbnails"), list) and item["thumbnails"]:
+            last = item["thumbnails"][-1]
+            if isinstance(last, dict):
+                thumb = last.get("url")
+        records.append({
+            "title": item.get("title"),
+            "url": item.get("url"),
+            "views": item.get("view_count"),
+            "thumbnail": thumb,
+        })
+    return ranked_clips(records, "twitch")
 
 
 def kick_clips(period):
@@ -142,6 +207,7 @@ def kick_clips(period):
                 "title": item.get("title"),
                 "url": f"https://kick.com/itsmesaiman?clip={clip_id}",
                 "views": item.get("view_count", item.get("views")),
+                "thumbnail": item.get("thumbnail_url"),
             })
     return ranked_clips(records, "kick")
 
@@ -158,6 +224,13 @@ def refresh(source, fetch, status):
     status[source] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     print(f"{source}: refreshed", flush=True)
     return result
+
+
+def export_clip(clip):
+    entry = {"title": clip["title"], "url": clip["url"], "views": clip["views"]}
+    if clip.get("thumbnail"):
+        entry["thumbnail"] = clip["thumbnail"]
+    return entry
 
 
 def main():
@@ -197,7 +270,7 @@ def main():
             candidates.extend(entries)
         if not missing_rankings:
             top = sorted(candidates, key=lambda clip: (-clip["views"], clip["url"]))[:3]
-            clips[period] = [{"title": clip["title"], "url": clip["url"]} for clip in top]
+            clips[period] = [export_clip(clip) for clip in top]
         else:
             # If the runner lost its cache, keep the published order until the affected source recovers.
             clips[period] = published
