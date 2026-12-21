@@ -41,13 +41,13 @@ jobs:
         if: github.event_name != 'push'
         run: |
           python3 -m venv "$RUNNER_TEMP/site-feeds"
-          "$RUNNER_TEMP/site-feeds/bin/pip" install yt-dlp
+          "$RUNNER_TEMP/site-feeds/bin/pip" install yt-dlp pillow
           PATH="$RUNNER_TEMP/site-feeds/bin:$PATH" "$RUNNER_TEMP/site-feeds/bin/python" -B scripts/fetch_feeds.py
 
       - name: Commit changed feeds
         if: github.event_name != 'push'
         run: |
-          git add -- data/videos.json data/clips.json
+          git add -A -- data/videos.json data/clips.json data/tiktok.json img/tiktok
           if git diff --cached --quiet; then
             exit 0
           fi
@@ -68,6 +68,13 @@ jobs:
           if [ ! -f data/status.json ]; then
             printf '{}\n' > data/status.json
           fi
+
+      - name: Stamp asset versions
+        run: |
+          V=$(git rev-parse --short HEAD)
+          sed -i -E "s#((href|src)=\"[^\":]+\.(css|js|webp|png|jpg))\"#\1?v=$V\"#g" index.html links.html
+          grep -q "styles.css?v=$V" index.html
+          grep -q "styles.css?v=$V" links.html
 
       - name: Deploy to Hostinger
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
