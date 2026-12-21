@@ -1,27 +1,51 @@
 import assert from "node:assert/strict";
 import schedule from "../schedule.js";
 
-const { getSchedule } = schedule;
-const winter = new Date("2026-12-16T00:00:00Z");
+const { getSchedule, getScheduleSummary } = schedule;
+const winter = new Date("2026-12-16T00:00:00Z"); // Wed in UTC/Dhaka, Tue 6 PM in Chicago, Wed 1 PM in Auckland
 const summer = new Date("2026-07-01T00:00:00Z");
 
-function firstSlot(zone, date) {
-  const [{ day, time }] = getSchedule(zone, date, "en-US");
-  return [day, time.replace(/\s/g, " ")];
-}
-
-assert.deepEqual(firstSlot("America/Chicago", winter), ["Wednesday", "12:30 AM CST"]);
-assert.deepEqual(firstSlot("America/Los_Angeles", winter), ["Tuesday", "10:30 PM PST"]);
-assert.deepEqual(firstSlot("Europe/London", winter), ["Wednesday", "6:30 AM GMT"]);
-assert.deepEqual(firstSlot("Asia/Dhaka", winter), ["Wednesday", "12:30 PM GMT+6"]);
-assert.deepEqual(firstSlot("America/Chicago", summer), ["Wednesday", "1:30 AM CDT"]);
-assert.deepEqual(firstSlot("America/Los_Angeles", summer), ["Tuesday", "11:30 PM PDT"]);
-
-const dhaka = getSchedule("Asia/Dhaka", winter, "en-US");
-assert.equal(dhaka.filter(({ time }) => time).length, 6);
-assert.deepEqual(dhaka.filter(({ time }) => !time).map(({ day }) => day), ["Tuesday"]);
+// Fixed Mon-Sun order in every zone
+const chicagoWinter = getSchedule("America/Chicago", winter, "en-US");
 assert.deepEqual(
-  getSchedule("America/Los_Angeles", winter, "en-US").filter(({ time }) => !time).map(({ day }) => day),
-  ["Monday"],
+  chicagoWinter.map(({ shortDay }) => shortDay),
+  ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
 );
-console.log("Schedule checks passed (four zones, daylight saving, day shift, and weekly day off).");
+assert.equal(chicagoWinter.filter(({ isToday }) => isToday).length, 1);
+assert.equal(chicagoWinter.find(({ isToday }) => isToday).shortDay, "Tue");
+
+// Summary lines across zones, DST, and day shifts
+assert.equal(
+  getScheduleSummary("America/Chicago", winter, "en-US").text,
+  "12:30 AM CST · Wed to Mon · Tue off",
+);
+assert.equal(
+  getScheduleSummary("America/Chicago", summer, "en-US").text,
+  "1:30 AM CDT · Wed to Mon · Tue off",
+);
+assert.equal(
+  getScheduleSummary("America/Los_Angeles", winter, "en-US").text,
+  "10:30 PM PST · Tue to Sun · Mon off",
+);
+assert.equal(
+  getScheduleSummary("America/Los_Angeles", summer, "en-US").text,
+  "11:30 PM PDT · Tue to Sun · Mon off",
+);
+assert.equal(
+  getScheduleSummary("Asia/Dhaka", winter, "en-US").text,
+  "12:30 PM GMT+6 · Wed to Mon · Tue off",
+);
+assert.equal(
+  getScheduleSummary("Europe/London", winter, "en-US").text,
+  "6:30 AM GMT · Wed to Mon · Tue off",
+);
+
+// Pacific/Auckland (UTC+13 in December): 06:30 UTC -> 7:30 PM GMT+13, Tue off, Today is Wed
+const aucklandWinter = getScheduleSummary("Pacific/Auckland", winter, "en-US");
+assert.equal(aucklandWinter.slots.filter(({ time }) => time).length, 6);
+assert.equal(aucklandWinter.offDay, "Tue off");
+assert.equal(aucklandWinter.range, "Wed to Mon");
+assert.equal(aucklandWinter.slots.find(({ isToday }) => isToday).shortDay, "Wed");
+assert.match(aucklandWinter.time, /^7:30 PM /);
+
+console.log("Schedule checks passed (Mon-Sun order, Today badge, five zones, DST, day shift, and summary).");
