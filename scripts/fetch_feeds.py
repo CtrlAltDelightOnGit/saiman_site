@@ -4,20 +4,28 @@ import json
 import re
 import subprocess
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 from xml.etree import ElementTree
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+TIKTOK_IMG_DIR = ROOT / "img" / "tiktok"
 MAIN_CHANNEL = "UCxJRf8tAzMtxr1AxVEK_ilw"
 VOD_CHANNEL = "UCNmza5Kai0f0nh9mIdoh3KQ"
 KICK_ENABLED = True
+TIKTOK_ENABLED = True
+TIKTOK_HANDLE = "itsmesaimann"
+TIKTOK_URL_PREFIX = f"https://www.tiktok.com/@{TIKTOK_HANDLE}/video/"
+TIKTOK_COVER_WIDTH = 360
 RANGES = {"week": ("7d", "week"), "allTime": ("all", "all")}
 NS = {"atom": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 KICK_ID = re.compile(r"clip_[A-Za-z0-9_-]+")
+TIKTOK_ID = re.compile(r"[0-9]+")
 CLIP_HOSTS = {
     "twitch": {"twitch.tv", "www.twitch.tv", "clips.twitch.tv"},
     "kick": {"kick.com", "www.kick.com"},
@@ -35,9 +43,14 @@ class NoRedirect(HTTPRedirectHandler):
 
 def enabled_sources():
     platforms = ("twitch", "kick") if KICK_ENABLED else ("twitch",)
-    return ("youtube_main", "youtube_vod", *(
-        f"{platform}_{period}" for platform in platforms for period in RANGES
-    ))
+    sources = [
+        "youtube_main",
+        "youtube_vod",
+        *(f"{platform}_{period}" for platform in platforms for period in RANGES),
+    ]
+    if TIKTOK_ENABLED:
+        sources.append("tiktok")
+    return tuple(sources)
 
 
 def read_json(name):
@@ -212,6 +225,146 @@ def kick_clips(period):
     return ranked_clips(records, "kick")
 
 
+def clean_tiktok_title(description):
+    if not isinstance(description, str):
+        return "TikTok video"
+    text = re.sub(r"\s+", " ", description).strip()
+    text = re.sub(r"(?:^|\s)(?:#\S+(?:\s+#\S+)*)$", "", text).strip()
+    return text or "TikTok video"
+
+
+def tiktok_thumb_allowed(url):
+    if not isinstance(url, str) or not url.strip():
+        return None
+    try:
+        parsed = urlsplit(url.strip())
+    except ValueError:
+        return None
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme == "https"
+        and not parsed.username
+        and not parsed.password
+        and parsed.port is None
+        and (
+            host in ("tiktokcdn.com", "tiktokcdn-us.com")
+            or host.endswith(".tiktokcdn.com")
+            or host.endswith(".tiktokcdn-us.com")
+        )
+    ):
+        return url.strip()
+    return None
+
+
+def pick_tiktok_cover_url(item):
+    thumbs = item.get("thumbnails")
+    if isinstance(thumbs, list):
+        by_id = {
+            t.get("id"): t.get("url")
+            for t in thumbs
+            if isinstance(t, dict) and isinstance(t.get("id"), str)
+        }
+        for preferred in ("cover", "originCover", "dynamicCover"):
+            url = tiktok_thumb_allowed(by_id.get(preferred))
+            if url:
+                return url
+        for t in thumbs:
+            if isinstance(t, dict):
+                url = tiktok_thumb_allowed(t.get("url"))
+                if url:
+                    return url
+    return tiktok_thumb_allowed(item.get("thumbnail"))
+
+
+def ensure_tiktok_cover(post_id, thumb_url):
+    TIKTOK_IMG_DIR.mkdir(parents=True, exist_ok=True)
+    dest = TIKTOK_IMG_DIR / f"{post_id}.webp"
+    rel_path = f"img/tiktok/{post_id}.webp"
+    if dest.exists() and dest.stat().st_size > 0:
+        return rel_path
+    if not thumb_url:
+        return None
+    tmp = dest.with_suffix(".tmp")
+    try:
+        from PIL import Image
+
+        request = Request(thumb_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urlopen(request, timeout=20) as response:
+            raw = response.read()
+        with Image.open(BytesIO(raw)) as img:
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGB")
+            if img.width > TIKTOK_COVER_WIDTH:
+                new_height = max(1, round(img.height * TIKTOK_COVER_WIDTH / img.width))
+                img = img.resize((TIKTOK_COVER_WIDTH, new_height), Image.Resampling.LANCZOS)
+            img.save(tmp, format="WEBP", quality=75, method=6)
+        tmp.replace(dest)
+        return rel_path
+    except Exception as error:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
+        print(f"tiktok cover {post_id}: skipped ({error})", flush=True)
+        return None
+
+
+def tiktok_posts():
+    url = f"https://www.tiktok.com/@{TIKTOK_HANDLE}"
+    result = subprocess.run(
+        ["yt-dlp", "--ignore-config", "--flat-playlist", "-J", "--playlist-end", "6", url],
+        capture_output=True, check=True, encoding="utf-8", timeout=180,
+    )
+    by_id = {}
+    for item in json.loads(result.stdout).get("entries", []):
+        if not isinstance(item, dict):
+            continue
+        post_id = item.get("id")
+        post_url = item.get("url")
+        if not isinstance(post_id, str) or not TIKTOK_ID.fullmatch(post_id):
+            continue
+        if post_url != f"{TIKTOK_URL_PREFIX}{post_id}":
+            continue
+        timestamp = item.get("timestamp")
+        if not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool) or timestamp <= 0:
+            timestamp = 0
+        views = item.get("view_count")
+        valid_views = views if (type(views) is int and views >= 0) else None
+        by_id[post_id] = {
+            "id": post_id,
+            "url": post_url,
+            "title": clean_tiktok_title(item.get("description")),
+            "views": valid_views,
+            "timestamp": timestamp,
+            "thumb_url": pick_tiktok_cover_url(item),
+        }
+    top = sorted(by_id.values(), key=lambda p: (-p["timestamp"], p["id"]))[:4]
+    if not top:
+        return []
+    posts = []
+    keep_ids = set()
+    for item in top:
+        keep_ids.add(item["id"])
+        entry = {
+            "id": item["id"],
+            "url": item["url"],
+            "title": item["title"],
+        }
+        if item["views"] is not None:
+            entry["views"] = item["views"]
+        if item["timestamp"] > 0:
+            entry["published"] = datetime.fromtimestamp(
+                item["timestamp"], timezone.utc
+            ).isoformat(timespec="seconds")
+        cover = ensure_tiktok_cover(item["id"], item["thumb_url"])
+        if cover:
+            entry["cover"] = cover
+        posts.append(entry)
+    if TIKTOK_IMG_DIR.exists():
+        for existing in TIKTOK_IMG_DIR.glob("*.webp"):
+            if existing.stem not in keep_ids:
+                existing.unlink(missing_ok=True)
+    return posts
+
+
 def refresh(source, fetch, status):
     try:
         result = fetch()
@@ -275,6 +428,15 @@ def main():
             # If the runner lost its cache, keep the published order until the affected source recovers.
             clips[period] = published
     write_json("clips.json", clips)
+
+    if TIKTOK_ENABLED:
+        previous_tiktok = read_json("tiktok.json")
+        posts = refresh("tiktok", tiktok_posts, status)
+        if posts is not None:
+            write_json("tiktok.json", {"posts": posts})
+        elif "posts" in previous_tiktok:
+            write_json("tiktok.json", {"posts": previous_tiktok["posts"]})
+
     write_json("status.json", {"last_good": status, "clip_rankings": rankings})
 
 
