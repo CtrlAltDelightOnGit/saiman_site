@@ -210,8 +210,14 @@ def kick_clips(period):
         ["curl", "--fail", "--silent", "--show-error", "--max-time", "25", url],
         capture_output=True, check=True, encoding="utf-8", timeout=30,
     )
+    payload = json.loads(result.stdout)
+    if not isinstance(payload, dict):
+        raise ValueError("Kick clips payload must be an object")
+    raw_clips = payload.get("clips")
+    if not isinstance(raw_clips, list):
+        raise ValueError("Kick clips payload must contain a clips list")
     records = []
-    for item in json.loads(result.stdout).get("clips", []):
+    for item in raw_clips:
         if not isinstance(item, dict):
             continue
         clip_id = item.get("id")
@@ -222,7 +228,10 @@ def kick_clips(period):
                 "views": item.get("view_count", item.get("views")),
                 "thumbnail": item.get("thumbnail_url"),
             })
-    return ranked_clips(records, "kick")
+    ranked = ranked_clips(records, "kick")
+    if raw_clips and not ranked:
+        raise ValueError("Kick clips list contained no valid clips")
+    return ranked
 
 
 def clean_tiktok_title(description):
@@ -365,10 +374,10 @@ def tiktok_posts():
     return posts
 
 
-def refresh(source, fetch, status):
+def refresh(source, fetch, status, allow_empty=False):
     try:
         result = fetch()
-        if not result:
+        if not result and not allow_empty:
             raise ValueError("No valid records")
     except (OSError, ValueError, ElementTree.ParseError, subprocess.SubprocessError, AttributeError, TypeError) as error:
         detail = getattr(error, "stderr", None) or str(error)
@@ -414,7 +423,7 @@ def main():
             source = f"{platform}_{period}"
             if platform not in platforms:
                 continue
-            entries = refresh(source, lambda: fetch(period), status)
+            entries = refresh(source, lambda: fetch(period), status, allow_empty=(source == "kick_week"))
             if entries is None:
                 entries = ranked_clips(previous_rankings.get(source, []), platform)
                 if not entries and any(clip_url_allowed(clip["url"], platform) for clip in published):
